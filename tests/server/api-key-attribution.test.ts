@@ -632,7 +632,9 @@ describe("AUTH_MATRIX is true of the running server", () => {
           // Read-only endpoints must be exercised with GET: sending POST would draw a 405
           // from routing and the assertions below would be testing the method guard rather
           // than admission. /v1/catalog joined this set in #809.
-          const isGet = row.endpoint === "/v1/models" || row.endpoint === "/v1/catalog";
+          const isGet = row.endpoint === "/v1/models"
+            || row.endpoint === "/v1/catalog"
+            || row.endpoint === "/v1/portable-profile";
           const res = await fetch(new URL(row.endpoint, server.url), {
             method: isGet ? "GET" : "POST",
             headers: { "content-type": "application/json", ...headers },

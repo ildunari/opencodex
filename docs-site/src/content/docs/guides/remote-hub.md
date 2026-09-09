@@ -66,6 +66,36 @@ the hub. `ocx connect revoke --admin-token-stdin` is available only while still 
 the persisted `apiKeyId`; it accepts no id override. Browser session logout/expiry is separate from
 data-key rotation, revocation, and disconnect.
 
+### Keep hub model policy when returning local
+
+Use `ocx switch local` when this machine should stop using the hub but retain the hub's portable
+model policy. Inspect the exact merge first, then confirm it:
+
+```bash
+ocx switch local --dry-run
+ocx switch local --yes
+```
+
+The client fetches a strict, versioned profile through its existing data key before disconnecting.
+The profile contains only the default provider, model aliases and display names, model selection and ordering,
+fast/effort policy, and the v1/v2/hybrid subagent roster and fallback settings.
+Provider credentials, account tokens, client/admin keys, endpoints, ports, paths, native files,
+caches, usage, local custom-model records, and runtime state are excluded. Every referenced provider
+must already exist and be authenticated locally; static providers must also advertise every
+referenced model. Native `multi_agent_v2` state is preserved, so an incompatible v1/v2/hybrid
+profile is rejected before disconnect with an instruction to reconcile that state separately.
+
+The confirmed command writes an owner-only, secret-free receipt, merges only those allowlisted
+fields, runs the normal disconnect recovery, and regenerates the local Codex integration. It never
+restarts Codex or OpenCodex. Running app-server processes and user-owned realtime settings that
+still point to local port `10111` are reported for manual follow-up. Restart any running OpenCodex
+process manually when safe so it loads standalone mode. The hub key remains valid until you revoke
+it on the hub.
+
+Use `ocx switch local --rollback --yes` to restore the portable policy recorded in the receipt.
+Rollback preserves credentials changed after the switch and refuses if a portable field changed
+concurrently. It does not recreate the old hub connection or admission token.
+
 ## Linux systemd or macOS launchd
 
 Choose the hub's Tailscale address for the data listener and the exact browser-visible HTTPS origin

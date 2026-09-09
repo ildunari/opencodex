@@ -3,6 +3,7 @@ import { diagnoseCodexShim, installCodexShim, uninstallCodexShim } from "../code
 import { readManagementJsonBody } from "../server/management/body";
 import type { OcxClientConnectionConfig } from "../types";
 import { disconnectClient, syncConnectedClient } from "./connect";
+import { rollbackSwitchLocal, switchConnectedClientToLocal } from "./switch-local";
 
 export type HubReachability = "unknown" | "online" | "offline" | "unauthorized";
 
@@ -23,6 +24,8 @@ export interface MachineStatusV1 {
 export interface MachineApiDeps {
   sync: typeof syncConnectedClient;
   disconnect: typeof disconnectClient;
+  switchLocal: typeof switchConnectedClientToLocal;
+  rollbackSwitchLocal: typeof rollbackSwitchLocal;
   scheduleStandaloneRecycle: () => void;
   hubReachability?: () => HubReachability;
   setHubReachability?: (value: HubReachability) => void;
@@ -31,6 +34,8 @@ export interface MachineApiDeps {
 const defaultDeps: MachineApiDeps = {
   sync: syncConnectedClient,
   disconnect: disconnectClient,
+  switchLocal: switchConnectedClientToLocal,
+  rollbackSwitchLocal,
   scheduleStandaloneRecycle: () => {},
 };
 
@@ -133,6 +138,37 @@ export async function handleMachineApi(
       return Response.json({ success: true, ...result }, { status: 202 });
     } catch (error) {
       return Response.json({ success: false, error: error instanceof Error ? error.message : "disconnect failed" }, { status: 409 });
+    }
+  }
+  if (url.pathname === "/api/machine/switch-local" && req.method === "POST") {
+    const body = await jsonBody(req);
+    if (body instanceof Response) return body;
+    const input = strictObject(body, ["dryRun", "confirm", "rollback"]);
+    if (!input
+      || (input.dryRun !== undefined && typeof input.dryRun !== "boolean")
+      || (input.confirm !== undefined && typeof input.confirm !== "boolean")
+      || (input.rollback !== undefined && typeof input.rollback !== "boolean")
+      || (input.dryRun === true && input.rollback === true)) {
+      return Response.json({ error: "invalid switch-local request" }, { status: 400 });
+    }
+    const mutating = input.dryRun !== true;
+    if (mutating && input.confirm !== true) {
+      return Response.json({ error: "switch-local mutation requires confirm=true" }, { status: 400 });
+    }
+    try {
+      const result = input.rollback === true
+        ? await deps.rollbackSwitchLocal()
+        : await deps.switchLocal({ dryRun: input.dryRun === true });
+      // The request is running inside the connected listener. Recycling it would be an
+      // implicit runtime restart, exactly what this workflow promises not to do while
+      // active work may exist. The CLI/server supervisor can be restarted manually later.
+      return Response.json({
+        success: true,
+        ...result,
+        ...(mutating ? { openCodexRestartRequired: true } : {}),
+      });
+    } catch (error) {
+      return Response.json({ success: false, error: error instanceof Error ? error.message : "switch local failed" }, { status: 409 });
     }
   }
   return null;

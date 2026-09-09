@@ -154,6 +154,42 @@ describe("client machine listener", () => {
     expect(recycled).toBe(true);
   });
 
+  test("switch-local dry-run is inert and confirmed mutation never auto-restarts the listener", async () => {
+    const events: string[] = [];
+    const server = startMachineListener(0, {
+      state: connection(),
+      managementAuthState: authState(),
+      machineApi: {
+        switchLocal: async options => {
+          events.push(options.dryRun ? "dry-run" : "switch");
+          return {
+            dryRun: options.dryRun === true,
+            changed: true,
+            sourceFingerprint: "b".repeat(64),
+            diff: [],
+            warnings: [],
+            activeAppServerPids: [42],
+            manualVoiceSettings: [],
+            restartRequired: true,
+            openCodexRestartRequired: options.dryRun !== true,
+          };
+        },
+        scheduleStandaloneRecycle: () => { events.push("recycle"); },
+      },
+    });
+    servers.push(server);
+    const url = new URL("/api/machine/switch-local", server.url);
+    const headers = await guiHeaders(server, true);
+    expect((await fetch(url, { method: "POST", headers, body: JSON.stringify({ dryRun: true }) })).status).toBe(200);
+    expect(events).toEqual(["dry-run"]);
+    expect((await fetch(url, { method: "POST", headers, body: "{}" })).status).toBe(400);
+    expect(events).toEqual(["dry-run"]);
+    const switched = await fetch(url, { method: "POST", headers, body: JSON.stringify({ confirm: true }) });
+    expect(switched.status).toBe(200);
+    expect((await switched.json()).openCodexRestartRequired).toBe(true);
+    expect(events).toEqual(["dry-run", "switch"]);
+  });
+
   test("refuses startup without matching durable connected state", () => {
     expect(() => startMachineListener(0, { managementAuthState: authState() })).toThrow(/requires connected client state/);
   });

@@ -1,5 +1,10 @@
 import { MAX_REMOTE_CATALOG_BYTES } from "../server/catalog-download";
 import { readBoundedResponseBytes } from "../lib/bounded-body";
+import {
+  MAX_PORTABLE_PROFILE_BYTES,
+  parsePortableProfile,
+  type PortableProfileV1,
+} from "./portable-profile";
 import { clearableDeadline } from "../lib/abort";
 import type { Desktop3pModelEntry } from "../claude/desktop-3p";
 import { assertDesktop3pModelsValid } from "../claude/desktop-3p-guard";
@@ -469,6 +474,55 @@ export async function downloadClientCatalog(
   validateRemoteCatalog(parsed);
   const keyId = response.headers.get("x-opencodex-key-id")?.trim() || undefined;
   return { kind: "fresh", body, ...(keyId ? { keyId } : {}) };
+}
+
+/**
+ * Read the hub's portable policy through the connected data-plane credential.
+ * This deliberately does not use management auth: a client key may read only the
+ * explicitly sanitized profile, never the hub's complete config or admin API.
+ */
+export async function downloadPortableProfile(
+  serverUrl: string,
+  admissionToken: string,
+  options: { timeoutMs?: number; fetchImpl?: typeof fetch } = {},
+): Promise<PortableProfileV1> {
+  const origin = normalizeHubOrigin(serverUrl);
+  const response = await fetchBounded(options.fetchImpl ?? fetch, `${origin}/v1/portable-profile`, {
+    method: "GET",
+    headers: new Headers({ Accept: "application/json", "x-opencodex-api-key": admissionToken }),
+  }, options.timeoutMs, "headers");
+  if (!response.ok) {
+    const code = response.status === 401 || response.status === 403
+      ? "portable_profile_unauthorized"
+      : `portable_profile_http_${response.status}`;
+    throw new HubClientError(code, `Hub portable profile request failed (${response.status})`, response.status);
+  }
+  if (!jsonCompatibleContentType(response)) {
+    try { await response.body?.cancel(); } catch { /* best effort */ }
+    throw new HubClientError("portable_profile_content_type_invalid", "Hub portable profile response was not JSON", response.status);
+  }
+  let text: string;
+  try {
+    text = await boundedText(response, MAX_PORTABLE_PROFILE_BYTES, {
+      inactivityTimeoutMs: safeTimeout(options.timeoutMs),
+    });
+  } catch (error) {
+    if (error instanceof DOMException && error.name === "TimeoutError") {
+      throw new HubClientError("unreachable", "Hub portable profile download stalled", undefined, { cause: error });
+    }
+    throw error;
+  }
+  try {
+    return parsePortableProfile(parseJson(text, "portable_profile_invalid"));
+  } catch (error) {
+    if (error instanceof HubClientError) throw error;
+    throw new HubClientError(
+      "portable_profile_invalid",
+      error instanceof Error ? error.message : "Hub portable profile response was invalid",
+      response.status,
+      { cause: error },
+    );
+  }
 }
 
 function desktopSnapshotModels(value: unknown): Desktop3pModelEntry[] {

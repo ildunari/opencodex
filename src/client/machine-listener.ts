@@ -12,6 +12,7 @@ import {
 } from "../server/management-auth";
 import type { OcxClientConnectionConfig, OcxConfig } from "../types";
 import { disconnectClient, syncConnectedClient } from "./connect";
+import { rollbackSwitchLocal, switchConnectedClientToLocal } from "./switch-local";
 import { readClientConnectionState } from "./state";
 import { handleMachineApi, type HubReachability, type MachineApiDeps } from "./machine-api";
 import { MACHINE_GUI_ORIGIN_HEADER, requireMachineAuth } from "./machine-auth";
@@ -47,7 +48,7 @@ export function machineRouteAllowed(url: URL, req: Request, relayEnabled: boolea
   const path = url.pathname;
   if (req.method === "GET" && (path === "/healthz" || path === "/readyz" || path === "/" || path === "/opencodex-session")) return true;
   if (req.method === "GET" && (path === "/api/machine/status" || path === "/api/machine/clients" || path === "/api/machine/shim")) return true;
-  if (req.method === "POST" && (path === "/api/machine/sync" || path === "/api/machine/shim" || path === "/api/machine/disconnect")) return true;
+  if (req.method === "POST" && (path === "/api/machine/sync" || path === "/api/machine/shim" || path === "/api/machine/disconnect" || path === "/api/machine/switch-local")) return true;
   if (relayEnabled && path.startsWith("/api/machine/hub-relay/")) return true;
   if (req.method !== "GET" || path.startsWith("/api/") || path.startsWith("/v1/")) return false;
   return GUI_SPA_PATHS.has(path)
@@ -70,6 +71,8 @@ export function startMachineListener(
   const machineApiDeps: MachineApiDeps = {
     sync: deps.machineApi?.sync ?? syncConnectedClient,
     disconnect: deps.machineApi?.disconnect ?? disconnectClient,
+    switchLocal: deps.machineApi?.switchLocal ?? switchConnectedClientToLocal,
+    rollbackSwitchLocal: deps.machineApi?.rollbackSwitchLocal ?? rollbackSwitchLocal,
     scheduleStandaloneRecycle: deps.machineApi?.scheduleStandaloneRecycle ?? (() => {
       void import("./runtime").then(module => module.scheduleStandaloneRecycle());
     }),

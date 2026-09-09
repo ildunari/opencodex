@@ -105,6 +105,17 @@ export const CLI_COMMANDS: CliCommandEntry[] = [
     summary: "Restore local client state offline and clear the remote-hub connection.",
   },
   {
+    name: "switch",
+    usage: "ocx switch local (--dry-run | --yes) [--json] | ocx switch local --rollback --yes [--json]",
+    summary: "Copy sanitized hub policy, disconnect, and regenerate this machine's local integration.",
+    details: [
+      "Dry-run fetches and validates the portable profile but changes nothing.",
+      "The connected data key can read only the allowlisted portable profile; it is never treated as management authority.",
+      "Local credentials, accounts, endpoints, paths, runtime state, caches, and usage remain local.",
+      "Active Codex apps are reported but never restarted; rollback restores portable policy only and does not reconnect the hub.",
+    ],
+  },
+  {
     name: "sync",
     usage: "ocx sync [--restart-codex] [--restart-desktop-app]",
     summary: "Fetch provider models and inject them into Codex config.",

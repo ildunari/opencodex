@@ -438,6 +438,10 @@ const commandRunners: Record<string, CommandRunner> = {
     const { handleDisconnectCommand } = await import("./connect");
     return await handleDisconnectCommand(deps.args.slice(1));
   },
+  switch: async deps => {
+    const { handleSwitchCommand } = await import("./switch");
+    return await handleSwitchCommand(deps.args.slice(1));
+  },
   "sync-cache": async deps => {
     const cacheArgs = deps.args.slice(1);
     const restartCodex = cacheArgs.includes("--restart-codex");

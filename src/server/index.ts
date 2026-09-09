@@ -1265,6 +1265,26 @@ export function startServer(port?: number, deps: StartServerDeps = {}): Server<W
         return withManagementCors(formatErrorResponse(404, "not_found", `Unknown endpoint: ${req.method} ${url.pathname}`), req, config);
       }
 
+      if (url.pathname === "/v1/portable-profile" && req.method === "GET") {
+        // A connected client needs policy before disconnect removes its local admission token.
+        // This is intentionally a data-plane route, not /api/config: configured client keys do
+        // not become management credentials, and the response is an explicit secret-free allowlist.
+        const admission = resolveApiAuth(req, policy);
+        if (!admission) {
+          return withCors(formatErrorResponse(401, "authentication_error", "opencodex API key required"), req, policy);
+        }
+        if (config.runtimeRole !== "hub" || admission.kind !== "configured") {
+          return withCors(formatErrorResponse(403, "permission_error", "a configured hub client key is required"), req, policy);
+        }
+        if (!isAllowedRequestOrigin(req, policy)) {
+          return withCors(formatErrorResponse(403, "origin_rejected", "cross-origin data-plane request blocked"), req, policy);
+        }
+        const { createPortableProfile } = await import("../client/portable-profile");
+        const response = jsonResponse(createPortableProfile(config), 200, req, policy);
+        response.headers.set("Cache-Control", "no-store");
+        return withRemoteCatalogKeyId(response, admission);
+      }
+
       if (url.pathname === "/v1/catalog" && (req.method === "GET" || req.method === "HEAD")) {
         // #809: remote Codex clients need the model catalog, and the only prior source was
         // GET /api/catalog behind management auth — so operators had to hand out an admin

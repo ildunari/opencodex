@@ -291,3 +291,77 @@ describe("GET|HEAD /v1/catalog least-privilege data-plane route (#809)", () => {
     }
   });
 });
+
+describe("GET /v1/portable-profile least-privilege client route", () => {
+  const DATA_KEY = "ocx_data_portable_profile_reader";
+
+  function profileConfig(role: "hub" | "standalone" = "hub"): OcxConfig {
+    return {
+      port: 0,
+      hostname: "0.0.0.0",
+      runtimeRole: role,
+      defaultProvider: "mock",
+      providers: {
+        mock: {
+          adapter: "openai-chat",
+          baseUrl: "https://private-provider.example.test/v1",
+          apiKey: "PRIVATE_PROVIDER_SECRET",
+          models: ["model-a"],
+          selectedModels: ["model-a"],
+          modelDisplayNames: { "model-a": "Portable label" },
+        },
+      },
+      apiKeys: [{ id: "portable-reader", name: "portable reader", key: DATA_KEY, createdAt: "2026-09-09T00:00:00.000Z" }],
+      adminToken: "PRIVATE_ADMIN_SECRET",
+      subagentModels: ["mock/model-a"],
+    } as OcxConfig;
+  }
+
+  test("serves only sanitized policy to a configured data key without granting management access", async () => {
+    saveConfig(profileConfig());
+    const { startServer } = await import("../../src/server");
+    const server = startServer(0);
+    try {
+      const response = await fetch(new URL("/v1/portable-profile", server.url), {
+        headers: { "x-opencodex-api-key": DATA_KEY },
+      });
+      expect(response.status).toBe(200);
+      expect(response.headers.get("cache-control")).toBe("no-store");
+      expect(response.headers.get("x-opencodex-key-id")).toBe("portable-reader");
+      const profile = await response.json();
+      expect(profile.schema).toBe("opencodex-portable-profile");
+      expect(profile.version).toBe(1);
+      expect(profile.policy.subagentModels).toContain("mock/model-a");
+      expect(profile.policy.providers.mock.selectedModels).toEqual(["model-a"]);
+      const serialized = JSON.stringify(profile);
+      for (const excluded of ["PRIVATE_PROVIDER_SECRET", "PRIVATE_ADMIN_SECRET", DATA_KEY, "private-provider.example.test", "apiKeys", "adminToken", "baseUrl"]) {
+        expect(serialized).not.toContain(excluded);
+      }
+      expect((await fetch(new URL("/api/config", server.url), {
+        headers: { "x-opencodex-api-key": DATA_KEY },
+      })).status).toBe(401);
+    } finally {
+      await server.stop(true);
+    }
+  });
+
+  test("requires a configured key on a hub and rejects anonymous or standalone access", async () => {
+    const { startServer } = await import("../../src/server");
+    saveConfig(profileConfig());
+    let server = startServer(0);
+    try {
+      expect((await fetch(new URL("/v1/portable-profile", server.url))).status).toBe(401);
+    } finally {
+      await server.stop(true);
+    }
+    saveConfig(profileConfig("standalone"));
+    server = startServer(0);
+    try {
+      expect((await fetch(new URL("/v1/portable-profile", server.url), {
+        headers: { "x-opencodex-api-key": DATA_KEY },
+      })).status).toBe(403);
+    } finally {
+      await server.stop(true);
+    }
+  });
+});

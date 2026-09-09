@@ -556,3 +556,12 @@ publishes them to npm.
 ## Remote Hub client lifecycle
 
 Use `ocx connect <url> --pairing-code-stdin`, `ocx connect status`, `ocx sync`, and `ocx connect rotate --pairing-code-stdin`. The initial catalog download fails after five seconds without incoming bytes, but active transfers may run longer; use `--catalog-timeout <seconds>` (1–120) to override that inactivity window. `ocx disconnect` restores local state offline and does not revoke the hub key. While connected only, `ocx connect revoke --admin-token-stdin` revokes the persisted `apiKeyId`; after disconnect use the hub's **Integrations → API Keys** page. Secrets are stdin-only and never belong in argv.
+
+`ocx switch local --dry-run` fetches and validates the connected hub's sanitized portable model
+profile and prints the field-level merge without writing anything. `ocx switch local --yes` applies
+that allowlisted policy, disconnects locally, and regenerates the Codex integration. Local provider
+credentials, accounts, tokens, endpoints, paths, caches, usage, and runtime state are preserved.
+Native Codex settings and local custom-model records are also preserved; an incompatible native
+v1/v2 state is rejected before disconnect. Active apps are never restarted. Restart a running
+OpenCodex process manually when safe so it loads standalone mode. `ocx switch local --rollback
+--yes` restores only the portable policy recorded by the receipt; it does not reconnect the hub.
